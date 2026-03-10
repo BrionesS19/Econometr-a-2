@@ -1,0 +1,176 @@
+---
+title: "Proyecto 1er parcial"
+author: "Saraí Briones"
+format: html
+editor: visual
+---
+
+## Cargar packages
+
+```{r}
+library("zoo")
+library("ggplot2")
+library("tidyverse")
+library("dplyr")
+library("forecast")
+```
+
+## Cargar base de datos
+
+```{r}
+library(readxl)
+data <- read_excel("data.xlsx")
+View(data)
+```
+
+**Convertir trimestres a números y formato de fechas**
+
+```{r}
+datos <- data %>%
+  mutate(
+    trimestre_num = recode(trimestre,
+                           "I" = 1,
+                           "II" = 2,
+                           "III" = 3,
+                           "IV" = 4),
+    fecha = as.yearqtr(paste(Anio, trimestre_num), format = "%Y %q")
+  )
+```
+
+## Gráfica serie de tiempo
+
+```{r}
+ggplot(datos, aes(x = fecha, y = TIL)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Tasa de informalidad laboral en México",
+    x = "Tiempo",
+    y = "Tasa de informalidad (%)"
+  ) +
+  theme_minimal()
+```
+
+**Nota: Para el segundo trimestre del 2020 el dato reportado es 0**
+
+## Gráfica por trimestre
+
+```{r}
+ggplot(datos, aes(x = factor(trimestre), y = TIL)) +
+  geom_boxplot() +
+  scale_y_continuous(limits = c(50, 65)) +
+  labs(
+    title = "Distribución de la informalidad por trimestre",
+    x = "Trimestre",
+    y = "Tasa de informalidad"
+  ) +
+  theme_minimal()
+```
+
+## Prueba BoxCox
+
+```{r}
+til_ts <- ts(datos$TIL,
+             start = c(min(datos$Anio),1),
+             frequency = 4)
+```
+
+```{r}
+lambda <- BoxCox.lambda(til_ts)
+
+lambda
+```
+
+```{r}
+til_boxcox <- BoxCox(til_ts, lambda)
+```
+
+## Visualización BoxCox vs Original
+
+```{r}
+plot(til_ts,
+     main = "Serie original",
+     ylab = "TIL")
+
+plot(til_boxcox,
+     main = paste("Serie transformada Box-Cox (lambda =", round(lambda,2),")"),
+     ylab = "TIL transformada")
+```
+
+## Eliminar tendencia y estacionaridad con paqueteria de R
+
+```{r}
+dc <- decompose(til_ts, type = "additive")
+trend <- dc$trend      
+seasonal <- dc$seasonal   
+random <-dc$random     
+
+plot(trend, main ="Tendencia de la Tasa de Informalidad Laboral")
+plot(seasonal, main ="Componente estacional de la Tasa de Informalidad Laboral")
+plot(random, main ="Componente no determinista de la Tasa de Informalidad Laboral")
+
+```
+
+```{r}
+dc <- decompose(til_ts, type = "additive")
+dc$trend      
+dc$seasonal   
+dc$random     
+
+plot(dc)
+```
+
+```{r}
+stl_fit <- stl(til_ts, s.window = "periodic")
+trend_stl    <- stl_fit$time.series[, "trend"]
+season_stl  <- stl_fit$time.series[, "seasonal"]
+random_stl  <- stl_fit$time.series[, "remainder"]
+plot(stl_fit)
+
+```
+
+## ARIMA
+
+```{r}
+log_til_ts <- log(til_ts)
+diff_log_til <- diff(log_til_ts)
+diff_log_til  <- diff_log_til [is.finite(diff_log_til )]
+plot(diff_log_til )
+
+```
+
+```{r}
+summary(diff_log_til)
+```
+
+## Generar modelo
+
+```{r}
+modelo <- auto.arima(diff_log_til, 
+                           stepwise = FALSE, 
+                           approximation = FALSE, 
+                           trace = TRUE)
+
+coef(modelo)
+```
+
+```{r}
+
+acf(diff_log_til, main = "ACF (Identifica MA - q)")
+pacf(diff_log_til, main = "PACF (Identifica AR - p)")
+```
+##  Análisis residual
+```{r}
+checkresiduals(modelo)
+```
+## Predicción
+```{r}
+predict(modelo)
+```
+## Visualización del pronóstico
+
+```{r}
+plot(forecast(modelo))
+```
+
+
