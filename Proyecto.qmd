@@ -53,6 +53,20 @@ ggplot(datos, aes(x = fecha, y = TIL)) +
 
 **Nota: Para el segundo trimestre del 2020 el dato reportado es 0**
 
+## Gráfica serie de tiempo sin el valor del segundo trimestre del 2020
+```{r}
+ggplot(subset(datos, !(Anio == 2020 & trimestre == "II")), aes(x = fecha, y = TIL)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Tasa de informalidad laboral en México",
+    subtitle = "Nota: Se excluye el 2020-II por valores atípicos (Pandemia)",
+    x = "Tiempo",
+    y = "Tasa de informalidad (%)"
+  ) +
+  theme_minimal()
+```
+
 ## Gráfica por trimestre
 
 ```{r}
@@ -172,5 +186,6 @@ predict(modelo)
 ```{r}
 plot(forecast(modelo))
 ```
+
 
 
