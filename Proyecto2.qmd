@@ -1,0 +1,163 @@
+---
+title: "Proyecto 2do parcial"
+author: "Saraí Briones"
+format: html
+editor: visual
+---
+
+## Cargar packages
+
+```{r}
+
+library("zoo")
+library("ggplot2")
+library("tidyverse")
+library("dplyr")
+library("forecast")
+library("urca")
+library("vars")    
+library("tseries")
+library("strucchange")
+library("FinTS")
+
+```
+
+## Cargar base de datos
+
+```{r}
+library(readxl)
+data2 <- read_excel("data2.xlsx")
+View(data2)
+
+```
+
+**Convertir trimestres a números y formato de fechas**
+
+```{r}
+data <- data2%>% filter(ANIO >= 1990)
+ind_ts <- ts(data$INDUSTRIALIZACION, start=1990, frequency=1)
+co2_ts <- ts(data$EMISIONES, start=1990, frequency=1)
+view(data)
+```
+
+## Gráfica serie de tiempo
+
+```{r}
+
+ggplot(data, aes(x = ANIO, y = INDUSTRIALIZACION)) +
+ geom_line() +
+ geom_point() +
+  labs(
+ title = "Industrialización México.Valor agregado (% del PIB)",
+    x = "Año",
+    y = "Industrialización"
+) +
+theme_minimal() +
+theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
+
+```
+
+## Prueba de Dickey Fuller
+
+```{r}
+adf.test(ind_ts)
+```
+
+**No es estacionaria**
+
+## Prueba de Zivot Andrews
+
+```{r}
+za_test <- ur.za(ind_ts, model="both", lag=NULL)
+summary(za_test)
+plot(za_test)
+```
+
+**Puntos de quiebre**
+
+```{r}
+bp_model <- breakpoints(ind_ts ~ 1)
+summary(bp_model)
+breakpoints(bp_model)
+
+```
+
+**Visualización**
+
+```{r}
+data$ANIO <- as.numeric(data$ANIO)
+años_quiebre <- c(1994, 2000, 2006, 2014)
+
+ggplot(data, aes(x = ANIO, y = INDUSTRIALIZACION)) +
+ geom_line(aes(group = 1)) +
+ geom_point() +
+ geom_vline(xintercept = años_quiebre,
+             linetype = "dashed",
+             color = "red",
+             linewidth = 1) +
+  labs(
+ title = "Industrialización México.Valor agregado (% del PIB)",
+ subtitle = "Breakpoints: 1994, 2000, 2006, 2014",
+    x = "Año",
+    y = "Industrialización"
+) +
+theme_minimal() +
+theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
+```
+
+## Modelo VAR
+
+**Aplicar diferenciación debido a los resultados obtenidos anteriormente**
+
+```{r}
+diff_log_ind <- diff(log(ind_ts))
+diff_log_co2 <- diff(log(co2_ts))
+```
+
+**Los Objetivos de Desarrollo Sostenible se establecen en 2015, se crea esta variable dummy donde 0 es antes de 2015 y 1 es despues**
+
+```{r}
+ods_dummy <- ifelse(time(ind_ts) >= 2015, 1, 0)
+ods_dummy_adj <- as.matrix(ods_dummy[-1]) 
+```
+
+```{r}
+endogenas_diff <- cbind(diff_log_ind, diff_log_co2)
+lag_select_diff <- VARselect(endogenas_diff, lag.max = 3, type = "const")
+p_optimo <- lag_select_diff$selection[1]
+
+#Modelo VAR
+modelo_var<- VAR(endogenas_diff, 
+                        p = p_optimo, 
+                        type = "const", 
+                        exogen = ods_dummy_adj)
+
+summary(modelo_var)
+```
+
+## Impulso respuesta
+
+```{r}
+
+irf_impacto <- irf(modelo_var, impulse = "diff_log_ind", response = "diff_log_co2", n.ahead = 5)
+plot(irf_impacto)
+```
+
+##Causalidad de Granger
+
+```{r}
+causalidad_granger <- causality(modelo_var, cause = "diff_log_ind")
+print(causalidad_granger$Granger)
+```
+
+## Análisis ARCH/GARCH
+```{r}
+ArchTest(diff_log_ind, lags = 1, demean = TRUE)
+```
+
+
+```{r}
+residuos_ind <- residuals(modelo_var)[,1]
+modelo_garch <- garch(residuos_ind, order = c(1, 1))
+summary(modelo_garch)
+```
